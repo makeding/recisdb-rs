@@ -229,7 +229,7 @@ jobs:
       - name: Build
         run: |
           $env:RUSTFLAGS="-C target-feature=+crt-static"
-          cargo build --workspace --exclude b61-sys --verbose --release --target ${{ matrix.arch }}
+          cargo build --workspace --exclude b61-sys --no-default-features -F bg-runtime,prioritized_card_reader --verbose --release --target ${{ matrix.arch }}
           Rename-Item -Path ./target/${{ matrix.arch }}/release/recisdb.exe recisdb-${{ matrix.arch }}.exe
       - name: Upload exe artifact
         uses: actions/upload-artifact@v4
@@ -243,7 +243,7 @@ jobs:
     runs-on: macos-14
     steps:
       - name: Install dependencies
-        run: brew install cmake
+        run: brew install cmake asio openssl pkg-config
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -256,7 +256,7 @@ jobs:
           targets: aarch64-apple-darwin
       - name: Build
         run: |
-          cargo build --workspace --exclude b61-sys --verbose --release --target aarch64-apple-darwin
+          cargo build --workspace --verbose --release --target aarch64-apple-darwin
           cp ./target/aarch64-apple-darwin/release/recisdb ./recisdb-aarch64-apple-darwin
       - name: Verify system PCSC linkage
         run: |

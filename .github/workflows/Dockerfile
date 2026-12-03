@@ -7,6 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         clang \
         cmake \
         curl \
+        libasio-dev \
+        libssl-dev \
         libpcsclite-dev \
         libudev-dev \
         libdvbv5-dev \

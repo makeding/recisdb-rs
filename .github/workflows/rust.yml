@@ -33,7 +33,7 @@ jobs:
         run: |
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install build-essential cmake libasio-dev libpcsclite-dev libdvbv5-dev libudev-dev git wget clang pkg-config -qy
+          apt-get install build-essential cmake libasio-dev libssl-dev libpcsclite-dev libdvbv5-dev libudev-dev git wget clang pkg-config -qy
         if: matrix.os != 'alpine:latest'
       - name: Install PCSC, git, alpine-sdk, cmake, clang
         run: apk add --update alpine-sdk cmake pcsc-lite-dev git clang-static llvm-dev
@@ -52,13 +52,13 @@ jobs:
           toolchain: stable
           override: true
       - name: Build
-        run: cargo build --workspace --verbose -F dvb,b61
+        run: cargo build --workspace --verbose -F dvb
         if: matrix.os != 'alpine:latest'
       - name: Build
         run: cargo build --workspace --exclude b61-sys --verbose --no-default-features -F bg-static
         if: matrix.os == 'alpine:latest'
       - name: Run tests
-        run: cargo test --workspace --verbose -F dvb,b61
+        run: cargo test --workspace --verbose -F dvb
         if: matrix.os != 'alpine:latest'
       - name: Run tests
         run: cargo test --workspace --exclude b61-sys --verbose --no-default-features -F bg-static
@@ -75,6 +75,7 @@ jobs:
             clang \
             cmake \
             libasio-dev \
+            libssl-dev \
             libpcsclite-dev \
             libdvbv5-dev \
             libudev-dev \
@@ -88,15 +89,15 @@ jobs:
           toolchain: stable
           targets: aarch64-unknown-linux-gnu
       - name: Build
-        run: cargo build --workspace --verbose -F dvb,b61 --target aarch64-unknown-linux-gnu
+        run: cargo build --workspace --verbose -F dvb --target aarch64-unknown-linux-gnu
       - name: Test
-        run: cargo test --workspace --verbose -F dvb,b61 --target aarch64-unknown-linux-gnu
+        run: cargo test --workspace --verbose -F dvb --target aarch64-unknown-linux-gnu
 
   build-macos-decode:
     runs-on: macos-15
     steps:
       - name: Install dependencies
-        run: brew install cmake asio
+        run: brew install cmake asio openssl pkg-config
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -105,7 +106,7 @@ jobs:
         with:
           toolchain: stable
       - name: Build decode-only CLI
-        run: cargo build --workspace --verbose -F b61
+        run: cargo build --workspace --verbose
       - name: Verify decode-only CLI
         run: |
           target/debug/recisdb --help > recisdb-help.txt
@@ -121,14 +122,14 @@ jobs:
       - name: Verify system PCSC linkage with Homebrew pcsc-lite present
         run: |
           pcsc_prefix="$(brew --prefix pcsc-lite)"
-          export PKG_CONFIG_PATH="$pcsc_prefix/lib/pkgconfig"
+          export PKG_CONFIG_PATH="$pcsc_prefix/lib/pkgconfig:$(brew --prefix openssl)/lib/pkgconfig"
           export CARGO_TARGET_DIR="$RUNNER_TEMP/recisdb-homebrew-pcsc-target"
-          cargo build --workspace --verbose -F b61 --target-dir "$CARGO_TARGET_DIR"
+          cargo build --workspace --verbose --target-dir "$CARGO_TARGET_DIR"
           otool -L "$CARGO_TARGET_DIR/debug/recisdb" > recisdb-homebrew-pcsc-libraries.txt
           grep -F '/System/Library/Frameworks/PCSC.framework/' recisdb-homebrew-pcsc-libraries.txt
           ! grep -E '/opt/(homebrew|local)/|/usr/local/|libpcsclite|libaribb61' recisdb-homebrew-pcsc-libraries.txt
       - name: Run tests
-        run: cargo test --workspace --verbose -F b61
+        run: cargo test --workspace --verbose
 
   build-windows-non-msys:
     name: Windows GNU without MSYS2 (unsupported compatibility check)
@@ -146,11 +147,11 @@ jobs:
       - name: Build
         run: |
           $env:RUSTFLAGS="-C target-feature=+crt-static"
-          cargo build --workspace --exclude b61-sys --verbose --target x86_64-pc-windows-gnu
+          cargo build --workspace --exclude b61-sys --no-default-features -F bg-runtime,prioritized_card_reader --verbose --target x86_64-pc-windows-gnu
       - name: Test
         run: |
           $env:RUSTFLAGS="-C target-feature=+crt-static"
-          cargo test --workspace --exclude b61-sys --verbose --target x86_64-pc-windows-gnu
+          cargo test --workspace --exclude b61-sys --no-default-features -F bg-runtime,prioritized_card_reader --verbose --target x86_64-pc-windows-gnu
 
   build-windows-msys:
     name: "Windows MSYS2 ${{ matrix.target }} + ${{ matrix.msystem }} (${{ matrix.support }})"
@@ -206,13 +207,13 @@ jobs:
         run: |
           export PATH="$PATH:/c/Users/runneradmin/.cargo/bin"
           export RUSTFLAGS="${{ matrix.rustflags }}"
-          cargo build --workspace --exclude b61-sys --verbose --target ${{ matrix.target }}
+          cargo build --workspace --exclude b61-sys --no-default-features -F bg-runtime,prioritized_card_reader --verbose --target ${{ matrix.target }}
       - name: Test
         shell: msys2 {0}
         run: |
           export PATH="$PATH:/c/Users/runneradmin/.cargo/bin"
           export RUSTFLAGS="${{ matrix.rustflags }}"
-          cargo test --workspace --exclude b61-sys --verbose --target ${{ matrix.target }}
+          cargo test --workspace --exclude b61-sys --no-default-features -F bg-runtime,prioritized_card_reader --verbose --target ${{ matrix.target }}
 
   build-windows-msvc:
     runs-on: ${{ matrix.runs_on }}
@@ -243,8 +244,8 @@ jobs:
       - name: Build
         run: |
           $env:RUSTFLAGS="-C target-feature=+crt-static"
-          cargo build --workspace --exclude b61-sys --verbose --target ${{ matrix.target }}
+          cargo build --workspace --exclude b61-sys --no-default-features -F bg-runtime,prioritized_card_reader --verbose --target ${{ matrix.target }}
       - name: Test
         run: |
           $env:RUSTFLAGS="-C target-feature=+crt-static"
-          cargo test --workspace --exclude b61-sys --verbose --target ${{ matrix.target }}
+          cargo test --workspace --exclude b61-sys --no-default-features -F bg-runtime,prioritized_card_reader --verbose --target ${{ matrix.target }}

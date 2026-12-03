@@ -32,6 +32,10 @@ fn main() {
     let installed = config.build();
     println!("cargo:rustc-link-search=native={}/lib", installed.display());
     println!("cargo:rustc-link-lib=static=aribb61");
+    pkg_config::Config::new()
+        .statik(true)
+        .probe("libcrypto")
+        .expect("OpenSSL libcrypto is required to link static libaribb61");
 
     let target = env::var("TARGET").unwrap();
     match os.as_str() {
