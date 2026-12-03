@@ -91,12 +91,17 @@ impl StreamDecoder {
     fn result(&self, code: i32) -> io::Result<()> {
         match code {
             0 => Ok(()),
-            1 => {
+            1..=3 => {
                 let now = Instant::now();
                 if self.last_encrypted_warning.get().map_or(true, |last| {
                     now.duration_since(last) >= Duration::from_secs(30)
                 }) {
-                    warn!("libaribb61 accepted input but left one or more packets encrypted");
+                    if code & 1 != 0 {
+                        warn!("libaribb61 could not descramble one or more packets");
+                    }
+                    if code & 2 != 0 {
+                        warn!("libaribb61 discarded packets requiring unsupported authentication");
+                    }
                     self.last_encrypted_warning.set(Some(now));
                 }
                 Ok(())
