@@ -10,8 +10,11 @@ pub(super) fn select_b61(
     proxy: bool,
 ) -> Result<bool, &'static str> {
     let selected = !raw && (force_b61 || format == StreamFormat::Tlv);
-    if proxy && !selected {
-        return Err("--cas-proxy requires B61 decoding");
+    if proxy && raw {
+        return Err("--cas-proxy requires decoding");
+    }
+    if proxy && !selected && (!available || !cfg!(target_os = "linux")) {
+        return Err("B25 CAS proxy requires a Linux build with the b61 feature");
     }
     if selected && b25_options {
         return Err("--card, --key0/--key1 and --no-simd cannot be used with B61 decoding");
@@ -48,7 +51,11 @@ mod tests {
     fn rejects_unavailable_or_incompatible_decoders() {
         assert!(select_b61(StreamFormat::Tlv, false, false, false, false, false).is_err());
         assert!(select_b61(StreamFormat::Tlv, false, false, true, true, false).is_err());
-        assert!(select_b61(StreamFormat::Ts, false, false, true, false, true).is_err());
+        if cfg!(target_os = "linux") {
+            assert_eq!(select_b61(StreamFormat::Ts, false, false, true, false, true), Ok(false));
+        } else {
+            assert!(select_b61(StreamFormat::Ts, false, false, true, false, true).is_err());
+        }
         assert!(select_b61(StreamFormat::Tlv, true, false, true, false, true).is_err());
     }
 }

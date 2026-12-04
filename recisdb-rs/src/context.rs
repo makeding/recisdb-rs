@@ -116,8 +116,8 @@ pub(crate) enum Commands {
         /// Known ISDB-S3 channels select B61 automatically.
         #[clap(long, conflicts_with_all = ["no_decode", "card", "no_simd", "key0", "key1"])]
         b61: bool,
-        /// CAS proxy endpoint for B61 decoding.
-        #[clap(long, conflicts_with = "no_decode", value_name = "ADDRESS")]
+        /// CAS proxy endpoint for B25 or B61 decoding.
+        #[clap(long, conflicts_with_all = ["no_decode", "key0", "key1"], value_name = "ADDRESS")]
         cas_proxy: Option<String>,
         /// Disable SIMD in MULTI2 processing.
         #[clap(long = "no-simd")]
@@ -171,6 +171,10 @@ pub(crate) enum Commands {
         /// The card reader name.
         #[clap(long)]
         card: Option<String>,
+
+        /// CAS proxy endpoint for B25 decoding.
+        #[clap(long, conflicts_with_all = ["no_decode", "key0", "key1"], value_name = "ADDRESS")]
+        cas_proxy: Option<String>,
 
         /// Pass through the received transport stream without B25 decoding.
         #[clap(long = "no-decode")]
@@ -226,8 +230,8 @@ pub(crate) enum Commands {
         /// Decode an ISDB-S3 B61 TLV stream instead of an ISDB B25 TS stream.
         #[clap(long, conflicts_with_all = ["card", "no_simd", "key0", "key1"])]
         b61: bool,
-        /// CAS proxy endpoint for B61 decoding.
-        #[clap(long, requires = "b61", value_name = "ADDRESS")]
+        /// CAS proxy endpoint for B25 or B61 decoding.
+        #[clap(long, conflicts_with_all = ["key0", "key1"], value_name = "ADDRESS")]
         cas_proxy: Option<String>,
 
         /// The card reader name.

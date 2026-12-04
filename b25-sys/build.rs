@@ -105,13 +105,31 @@ fn main() {
         println!("cargo:rustc-link-search=native={}/lib64", res.display());
         println!("cargo:rustc-link-lib=dylib=winscard");
     } else if cx.os.as_deref() == Some("linux") {
-        if pc.probe("libpcsclite").is_err() {
-            panic!("libpcsclite not found.");
-        }
+        let pcsc = pc.probe("libpcsclite").expect("libpcsclite not found.");
         if pc.probe("libaribb25").is_err() || cfg!(feature = "prioritized_card_reader") {
             let res = prep_cmake(cx).build();
             println!("cargo:rustc-link-search=native={}/lib", res.display());
             println!("cargo:rustc-link-search=native={}/lib64", res.display());
+        }
+        if cfg!(feature = "cas-proxy") {
+            let mut c = cc::Build::new();
+            c.file("src/proxy_card.c").includes(&pcsc.include_paths);
+            c.compile("b25_proxy_card");
+            let mut cpp = cc::Build::new();
+            cpp.cpp(true).std("c++20")
+                .define("ASIO_STANDALONE", None)
+                .define("CasProxyClient", "B25CasProxyClient")
+                .define("casproxy", "b25casproxy")
+                .include("src")
+                .include("../b61-sys/externals/libaribb61/src")
+                .includes(&pcsc.include_paths)
+                .file("src/proxy_bridge.cpp")
+                .file("../b61-sys/externals/libaribb61/src/proxy/client.cpp");
+            cpp.compile("b25_proxy_transport");
+            println!("cargo:rerun-if-changed=src/proxy_card.c");
+            println!("cargo:rerun-if-changed=src/proxy_bridge.cpp");
+            println!("cargo:rerun-if-changed=externals/libaribb25/aribb25/b_cas_card.c");
+            println!("cargo:rerun-if-changed=../b61-sys/externals/libaribb61/src/proxy");
         }
     } else if cx.os.as_deref() == Some("macos") {
         let res = prep_cmake(cx).build();

@@ -19,7 +19,7 @@ bg-runtime = ["bindgen/runtime"]
 crypto = [ "b25-sys/block00cbc", "b25-sys/block40cbc" ]
 dvb = [ "dvbv5", "dvbv5-sys" ]
 prioritized_card_reader = [ "b25-sys/prioritized_card_reader" ]
-b61 = ["b61-sys"]
+b61 = ["b61-sys", "b25-sys/cas-proxy"]
 default = [ "bg-runtime", "prioritized_card_reader", "b61" ]
 
 [dependencies]

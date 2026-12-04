@@ -22,7 +22,13 @@ pub fn set_keys(key0: Vec<u64>, key1: Vec<u64>) {
 
 #[cfg(feature = "prioritized_card_reader")]
 pub fn set_card_reader_name(name: &str) -> bool {
-    unsafe { crate::bindings::override_card_reader_name_pattern(name.as_ptr() as *const _) == 0 }
+    let Ok(name) = std::ffi::CString::new(name) else { return false };
+    unsafe {
+        let ok = crate::bindings::override_card_reader_name_pattern(name.as_ptr()) == 0;
+        #[cfg(all(feature = "cas-proxy", target_os = "linux"))]
+        let ok = ok && crate::bindings::override_proxy_card_reader_name_pattern(name.as_ptr()) == 0;
+        ok
+    }
 }
 
 /// Decode ARIB-STD-B25 stream with libaribb25. Both `Read` and `Write` are implemented.
@@ -42,6 +48,7 @@ impl Drop for StreamDecoder {
 }
 
 pub struct DecoderOptions {
+    pub cas_proxy: Option<String>,
     pub enable_working_key: bool,
     pub round: i32,
     pub strip: bool,
@@ -52,6 +59,7 @@ pub struct DecoderOptions {
 impl Default for DecoderOptions {
     fn default() -> Self {
         Self {
+            cas_proxy: None,
             enable_working_key: false,
             round: 4,
             strip: true,
@@ -68,7 +76,7 @@ impl StreamDecoder {
 
     pub fn new(opt: DecoderOptions) -> Result<Self, Error> {
         let inner = unsafe {
-            let inner = InnerDecoder::new(opt.enable_working_key)?;
+            let inner = InnerDecoder::new(opt.enable_working_key, opt.cas_proxy.as_deref())?;
             // Set options to the decoder
             inner.dec.as_ref().set_multi2_round(opt.round);
             inner.dec.as_ref().set_strip(if opt.strip { 1 } else { 0 });

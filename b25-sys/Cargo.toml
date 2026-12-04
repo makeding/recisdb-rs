@@ -14,6 +14,7 @@ keywords = ["dtv", "japan", "broadcast", "b25"]
 block00cbc = [ "tail_cbc", "cbc-mac", "cryptography-00", "cipher" ]
 block40cbc = [ "cryptography-40" ]
 prioritized_card_reader = []
+cas-proxy = []
 default = []
 
 [dependencies]
@@ -34,3 +35,4 @@ cipher = { version = ">=0.4.3, <0.5.0", optional = true }
 [build-dependencies]
 pkg-config = "0.3.25"
 cmake = "0.1.45"
+cc = "1.2"

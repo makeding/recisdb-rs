@@ -14,6 +14,12 @@ mod error;
 mod ffi;
 
 extern "C" {
+    #[cfg(all(feature = "cas-proxy", target_os = "linux"))]
+    fn b25_proxy_set_endpoint(address: *const ::std::os::raw::c_char) -> ::std::os::raw::c_int;
+    #[cfg(all(feature = "cas-proxy", target_os = "linux"))]
+    fn create_proxy_b_cas_card() -> *mut B_CAS_CARD;
+    #[cfg(all(feature = "cas-proxy", target_os = "linux", feature = "prioritized_card_reader"))]
+    pub(crate) fn override_proxy_card_reader_name_pattern(name: *const ::std::os::raw::c_char) -> ::std::os::raw::c_int;
     #[cfg(feature = "prioritized_card_reader")]
     pub(crate) fn override_card_reader_name_pattern(
         name: *const ::std::os::raw::c_char,
@@ -62,14 +68,14 @@ impl InnerDecoder {
     }
 
     #[allow(unused_variables)]
-    pub(crate) unsafe fn new(key: bool) -> Result<Self, Error> {
+    pub(crate) unsafe fn new(key: bool, proxy: Option<&str>) -> Result<Self, Error> {
         let dec = arib_std_b25::create_arib_std_b25();
 
         #[cfg(feature = "block00cbc")]
         if key {
             return Self::new_with_key(dec);
         }
-        Self::new_without_key(dec)
+        Self::new_without_key(dec, proxy)
     }
 
     #[cfg(feature = "block00cbc")]
@@ -86,8 +92,25 @@ impl InnerDecoder {
         ret.dec.as_ref().set_b_cas_card(ret.cas.as_ref().unwrap());
         Ok(ret)
     }
-    unsafe fn new_without_key(dec: *mut ARIB_STD_B25) -> Result<Self, Error> {
-        let cas = arib_std_b25::create_b_cas_card();
+    unsafe fn new_without_key(dec: *mut ARIB_STD_B25, proxy: Option<&str>) -> Result<Self, Error> {
+        let cas = if let Some(address) = proxy {
+            #[cfg(all(feature = "cas-proxy", target_os = "linux"))]
+            {
+                let address = std::ffi::CString::new(address)
+                    .map_err(|_| Error::new(ErrorKind::InvalidInput, "CAS proxy contains NUL"))?;
+                if b25_proxy_set_endpoint(address.as_ptr()) != 0 {
+                    return Err(Error::new(ErrorKind::InvalidInput, "Invalid CAS proxy address"));
+                }
+                create_proxy_b_cas_card()
+            }
+            #[cfg(not(all(feature = "cas-proxy", target_os = "linux")))]
+            {
+                let _ = address;
+                return Err(Error::new(ErrorKind::Unsupported, "B25 CAS proxy is unavailable in this build"));
+            }
+        } else {
+            arib_std_b25::create_b_cas_card()
+        };
         if cas.is_null() {
             Err(Error::new(
                 ErrorKind::Other,

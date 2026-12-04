@@ -14,7 +14,11 @@ to specify --tsid. BS1..24 and CS1..25 are accepted physical ranges.
 The recording pipeline chooses B25 for TS and B61 for known TLV channels.
 --b61 overrides the decoder for sources whose format cannot be inferred.
 --no-decode bypasses decoding. Missing B61 support and incompatible B25-only
-options fail before opening input/output. --cas-proxy applies only to B61.
+options fail before opening input/output. --cas-proxy selects the CAS proxy for
+both B61/TLV and, on Linux with the b61 feature, B25/TS decoding; without it,
+the decoder uses local PC/SC.
+For B25 proxy sessions, a failed card-type probe releases the handle without
+resetting the shared card, preserving other proxy clients.
 Legacy character-device tuning rejects S3 before changing tuner/LNB settings.
 BonDriver remains driver-dependent and can use the explicit decoder override.
 

@@ -23,6 +23,7 @@ pub(crate) struct SessionConfig {
     pub input_buffer_size: usize,
     pub lnb: Option<Voltage>,
     pub raw: bool,
+    pub cas_proxy: Option<String>,
     pub continue_on_decoder_error: bool,
     pub enable_working_key: bool,
     pub simd: bool,
@@ -86,6 +87,7 @@ impl DvbSession {
             lnb: config.lnb,
             raw: config.raw,
             decoder_options: DecoderOptions {
+                cas_proxy: config.cas_proxy,
                 enable_working_key: config.enable_working_key,
                 simd: config.simd,
                 strip: config.strip,
@@ -125,6 +127,7 @@ impl DvbSession {
             Some(decoder) => decoder.reset(),
             None => {
                 self.decoder = Some(StreamDecoder::new(DecoderOptions {
+                    cas_proxy: self.decoder_options.cas_proxy.clone(),
                     enable_working_key: self.decoder_options.enable_working_key,
                     round: self.decoder_options.round,
                     strip: self.decoder_options.strip,

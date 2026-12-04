@@ -179,6 +179,7 @@ pub(crate) fn process_command(
                     }
                 } else {
                     Some(DecoderConfig::B25(DecoderOptions {
+                        cas_proxy,
                         enable_working_key: parse_keys(key0, key1),
                         simd: !no_simd,
                         strip: !no_strip,
@@ -195,6 +196,7 @@ pub(crate) fn process_command(
         Commands::Session {
             device,
             card,
+            cas_proxy,
             no_decode,
             exit_on_card_error,
             no_simd,
@@ -214,6 +216,7 @@ pub(crate) fn process_command(
                 input_buffer_size: buf_sz,
                 lnb,
                 raw: no_decode,
+                cas_proxy,
                 continue_on_decoder_error: !exit_on_card_error,
                 enable_working_key: parse_keys(key0, key1),
                 simd: !no_simd,
@@ -284,6 +287,7 @@ pub(crate) fn process_command(
                 }
             } else {
                 Some(DecoderConfig::B25(DecoderOptions {
+                    cas_proxy,
                     enable_working_key: parse_keys(key0, key1),
                     simd: !no_simd,
                     strip: !no_strip,
