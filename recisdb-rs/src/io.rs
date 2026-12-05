@@ -91,8 +91,11 @@ impl AsyncInOutTriple {
             Ok(raw) => Some(raw),
             Err(e) => {
                 error!("Error occurred while initializing the decoder. ({})", e);
-                error!("Check the CAS reader or proxy connection.");
-                std::process::exit(-1)
+                if !continue_on_error {
+                    std::process::exit(-1)
+                }
+                warn!("Continuing with the original stream; encrypted packets remain encrypted.");
+                None
             }
         });
 
@@ -132,7 +135,6 @@ impl AsyncInOutTriple {
                 progress_tx,
                 recovery: DecoderRecovery {
                     enabled: continue_on_error,
-                    attempts: 0,
                 },
             },
             progress_rx,
@@ -141,19 +143,6 @@ impl AsyncInOutTriple {
 }
 
 impl DecoderBackend {
-    fn reset(&mut self) -> io::Result<()> {
-        match self {
-            #[cfg(test)]
-            Self::Mock(decoder) => {
-                decoder.pending.clear();
-                Ok(())
-            }
-            Self::B25(decoder) => decoder.reset(),
-            #[cfg(feature = "b61")]
-            Self::B61(decoder) => decoder.reset(),
-        }
-    }
-
     fn new(config: DecoderConfig) -> io::Result<Self> {
         match config {
             DecoderConfig::B25(options) => B25StreamDecoder::new(options).map(Self::B25),
@@ -247,7 +236,6 @@ mod tests {
             amt: 0,
             recovery: DecoderRecovery {
                 enabled,
-                attempts: 0,
             },
             abort: Arc::new(AtomicBool::new(false)),
             abort_waker: Arc::new(AtomicWaker::new()),
@@ -258,16 +246,16 @@ mod tests {
         (result, bytes)
     }
     #[test]
-    fn transient_failure_resumes_decoding_without_raw_output() {
+    fn transient_failure_continues_with_raw_output() {
         let (result, output) = run(1, true, false);
-        assert_eq!(result.unwrap(), 4);
-        assert_eq!(output, b"BCDE");
+        assert_eq!(result.unwrap(), 5);
+        assert_eq!(output, b"abcde");
     }
     #[test]
-    fn persistent_failure_exits_without_raw_output() {
+    fn persistent_failure_continues_with_raw_output() {
         let (result, output) = run(4, true, false);
-        assert!(result.is_err());
-        assert!(output.is_empty());
+        assert_eq!(result.unwrap(), 5);
+        assert_eq!(output, b"abcde");
     }
     #[test]
     fn strict_failure_exits_immediately() {
@@ -294,7 +282,6 @@ mod tests {
             amt: 0,
             recovery: DecoderRecovery {
                 enabled: false,
-                attempts: 0,
             },
             abort: Arc::clone(&abort),
             abort_waker: Arc::clone(&abort_waker),
@@ -311,22 +298,15 @@ mod tests {
 
 struct DecoderRecovery {
     enabled: bool,
-    // Lifetime budget: repeated errors must eventually surface as failure.
-    attempts: usize,
 }
 
 impl DecoderRecovery {
-    fn recover(
-        &mut self,
-        error: io::Error,
-        reset: impl FnOnce() -> io::Result<()>,
-    ) -> io::Result<()> {
-        if !self.enabled || self.attempts >= 3 {
+    fn recover(&mut self, error: io::Error) -> io::Result<()> {
+        if !self.enabled {
             return Err(error);
         }
-        self.attempts += 1;
-        warn!("Decoder failed ({error}); resetting ({}/3). Buffered packets may be lost; raw passthrough is disabled.", self.attempts);
-        reset()
+        warn!("Decoder failed ({error}); continuing with the original stream. Buffered packets may be lost and encrypted packets remain encrypted.");
+        Ok(())
     }
 }
 
@@ -360,15 +340,8 @@ impl Future for AsyncInOutTriple {
                                 this.i.as_mut().consume(i);
                             }
                             Err(e) => {
-                                // put() may have consumed part of this buffer before failing.
-                                // Never replay it or pass it through as encrypted output.
-                                let discarded = buffer.len();
-                                this.i.as_mut().consume(discarded);
-                                this.recovery
-                                    .recover(e, || dec.get_mut().get_mut().reset())?;
-                                // Also discard the Rust-side decoded buffer from before reset.
-                                let buffered = dec.buffer().len();
-                                Pin::new(&mut *dec).consume(buffered);
+                                this.recovery.recover(e)?;
+                                *this.dec.get_mut() = None;
                                 cx.waker().wake_by_ref();
                                 return Poll::Pending;
                             }
@@ -379,8 +352,8 @@ impl Future for AsyncInOutTriple {
                     let buffer = match ready!(Pin::new(&mut *dec).poll_fill_buf(cx)) {
                         Ok(buffer) => buffer,
                         Err(e) => {
-                            this.recovery
-                                .recover(e, || dec.get_mut().get_mut().reset())?;
+                            this.recovery.recover(e)?;
+                            *this.dec.get_mut() = None;
                             cx.waker().wake_by_ref();
                             return Poll::Pending;
                         }

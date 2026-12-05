@@ -43,7 +43,7 @@ pub(crate) struct DvbSession {
     raw: bool,
     decoder_options: DecoderOptions,
     decoder: Option<StreamDecoder>,
-    decoder_recovery_attempts: usize,
+    bypass_decoder: bool,
     continue_on_decoder_error: bool,
     control_rx: Receiver<ControlCommand>,
     control_waker: Arc<AtomicWaker>,
@@ -94,7 +94,7 @@ impl DvbSession {
                 ..DecoderOptions::default()
             },
             decoder: None,
-            decoder_recovery_attempts: 0,
+            bypass_decoder: false,
             continue_on_decoder_error: config.continue_on_decoder_error,
             control_rx,
             control_waker,
@@ -117,26 +117,29 @@ impl DvbSession {
     }
 
     fn prepare_decoder(&mut self) -> io::Result<()> {
-        self.decoder_recovery_attempts = 0;
+        self.bypass_decoder = false;
         if self.raw {
             self.decoder = None;
             return Ok(());
         }
 
-        match self.decoder.as_mut() {
+        let result = match self.decoder.as_mut() {
             Some(decoder) => decoder.reset(),
             None => {
-                self.decoder = Some(StreamDecoder::new(DecoderOptions {
+                StreamDecoder::new(DecoderOptions {
                     cas_proxy: self.decoder_options.cas_proxy.clone(),
                     enable_working_key: self.decoder_options.enable_working_key,
                     round: self.decoder_options.round,
                     strip: self.decoder_options.strip,
                     emm: self.decoder_options.emm,
                     simd: self.decoder_options.simd,
-                })?);
-                Ok(())
+                }).map(|decoder| self.decoder = Some(decoder))
             }
+        };
+        if let Err(error) = result {
+            self.recover_decoder(error)?;
         }
+        Ok(())
     }
 
     fn handle_tune(&mut self, id: String, channel_name: String) -> io::Result<()> {
@@ -215,18 +218,13 @@ impl DvbSession {
     }
 
     fn recover_decoder(&mut self, error: io::Error) -> io::Result<()> {
-        if !self.continue_on_decoder_error || self.decoder_recovery_attempts >= 3 {
+        if !self.continue_on_decoder_error {
             return Err(error);
         }
-        self.decoder_recovery_attempts += 1;
-        warn!(
-            "Decoder failed ({error}); resetting ({}/3). Buffered packets may be lost.",
-            self.decoder_recovery_attempts
-        );
-        self.decoder
-            .as_mut()
-            .expect("decoder recovery requires a decoder")
-            .reset()
+        warn!("Decoder failed ({error}); continuing with the original stream. Buffered packets may be lost and encrypted packets remain encrypted.");
+        self.decoder = None;
+        self.bypass_decoder = true;
+        Ok(())
     }
 
     fn poll_stream(&mut self, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -242,7 +240,7 @@ impl DvbSession {
             )));
         }
 
-        if self.raw {
+        if self.raw || self.bypass_decoder {
             let consumed = buffer.len();
             self.output.write_all(buffer)?;
             Pin::new(&mut self.tuner).consume(consumed);
@@ -264,11 +262,13 @@ impl DvbSession {
             }
             Ok(consumed) => consumed,
             Err(error) => {
-                // libaribb25 may consume part of a buffer before reporting an
-                // error.  Discard the whole buffer rather than replaying it.
-                let discarded = buffer.len();
-                Pin::new(&mut self.tuner).consume(discarded);
-                self.bytes_read += discarded as u64;
+                if !self.continue_on_decoder_error {
+                    return Poll::Ready(Err(error));
+                }
+                let consumed = buffer.len();
+                self.output.write_all(buffer)?;
+                Pin::new(&mut self.tuner).consume(consumed);
+                self.bytes_read += consumed as u64;
                 self.recover_decoder(error)?;
                 return Poll::Ready(Ok(()));
             }
