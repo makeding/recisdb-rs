@@ -110,7 +110,6 @@ name = "b25-sys"
 version = "2.1.0"
 dependencies = [
  "cbc-mac",
- "cc",
  "cipher 0.4.4",
  "cmake",
  "cryptography-00",
