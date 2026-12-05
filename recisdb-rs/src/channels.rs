@@ -109,6 +109,7 @@ pub mod output {
                         return invalid_channel(&value);
                     }
                 }
+                ChannelType::J83B(freq_khz) => freq_khz * 1000,
                 ChannelType::BS(ch, ..) if (1..=24).contains(ch) => {
                     let ch = *ch as u32;
                     if ch % 2 == 0 {
@@ -132,7 +133,8 @@ pub mod output {
 
             let stream_id = match value {
                 ChannelType::Terrestrial(_, TsFilter::AsIs)
-                | ChannelType::Catv(_, TsFilter::AsIs) => None,
+                | ChannelType::Catv(_, TsFilter::AsIs)
+                | ChannelType::J83B(_) => None,
                 ChannelType::BS(_, TsFilter::AsIs) | ChannelType::CS(_, TsFilter::AsIs) => None,
                 ChannelType::BS(_, TsFilter::AbsTsId(id))
                 | ChannelType::CS(_, TsFilter::AbsTsId(id)) => Some(id),

@@ -2,12 +2,13 @@ use crate::channels::output::DvbFreq;
 use crate::channels::{Channel, ChannelType};
 use crate::tuner::Voltage;
 use dvbv5::{DmxFd, FrontendId, FrontendParametersPtr};
-use dvbv5_sys::fe_delivery_system::{SYS_ISDBS, SYS_ISDBT};
+use dvbv5_sys::fe_delivery_system::{SYS_DVBC_ANNEX_B, SYS_ISDBS, SYS_ISDBT};
+use dvbv5_sys::fe_modulation::QAM_AUTO;
 use dvbv5_sys::fe_status::FE_HAS_LOCK;
 use dvbv5_sys::{
     dmx_output, dmx_ts_pes, dvb_set_compat_delivery_system, DTV_BANDWIDTH_HZ, DTV_FREQUENCY,
     DTV_ISDBT_LAYER_ENABLED, DTV_ISDBT_PARTIAL_RECEPTION, DTV_ISDBT_SOUND_BROADCASTING, DTV_STATUS,
-    DTV_STAT_CNR, DTV_STREAM_ID, NO_STREAM_ID_FILTER,
+    DTV_MODULATION, DTV_STAT_CNR, DTV_STREAM_ID, NO_STREAM_ID_FILTER,
 };
 use futures_util::io::BufReader;
 use futures_util::{AsyncBufRead, AsyncRead};
@@ -75,10 +76,10 @@ impl UnTunedTuner {
         lnb: Option<&Voltage>,
         clear_unset_lnb: bool,
     ) -> Result<(), Error> {
-        if matches!(&ch.ch_type, ChannelType::ISDBC(..) | ChannelType::J83B(..)) {
+        if matches!(&ch.ch_type, ChannelType::ISDBC(..)) {
             return Err(Error::new(
                 std::io::ErrorKind::Unsupported,
-                "ISDB-C/J.83B is not supported with DVBv5. Use a supported px4_drv character device.",
+                "ISDB-C is not supported with DVBv5. Use a supported px4_drv character device.",
             ));
         }
         const WAIT_DUR: std::time::Duration = std::time::Duration::from_secs(1);
@@ -88,6 +89,7 @@ impl UnTunedTuner {
             let p = self.frontend.get_c_ptr();
             let system = match &ch.ch_type {
                 ChannelType::Terrestrial(..) | ChannelType::Catv(..) => SYS_ISDBT,
+                ChannelType::J83B(..) => SYS_DVBC_ANNEX_B,
                 ChannelType::BS(..) | ChannelType::CS(..) => SYS_ISDBS,
                 _ => {
                     return Err(Error::new(
@@ -121,6 +123,9 @@ impl UnTunedTuner {
                     store(DTV_ISDBT_PARTIAL_RECEPTION, 0)?;
                     store(DTV_ISDBT_SOUND_BROADCASTING, 0)?;
                     store(DTV_ISDBT_LAYER_ENABLED, 0x07)?;
+                }
+                ChannelType::J83B(..) => {
+                    store(DTV_MODULATION as c_uint, QAM_AUTO as u32)?;
                 }
                 _ => {
                     store(
