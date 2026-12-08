@@ -129,7 +129,7 @@ impl StreamDecoder {
         }
     }
 
-    fn refill_pending(&mut self) -> io::Result<()> {
+    fn read_output(&mut self, out: &mut [u8]) -> io::Result<usize> {
         let mut result = AribStdB61Buffer {
             data: std::ptr::null_mut(),
             size: 0,
@@ -143,9 +143,12 @@ impl StreamDecoder {
                 ));
             }
             let output = unsafe { std::slice::from_raw_parts(result.data, result.size as usize) };
-            self.pending.extend_from_slice(output);
+            let count = output.len().min(out.len());
+            out[..count].copy_from_slice(&output[..count]);
+            self.pending.extend_from_slice(&output[count..]);
+            return Ok(count);
         }
-        Ok(())
+        Ok(0)
     }
 
     fn drain_pending(&mut self, out: &mut [u8]) -> usize {
@@ -195,7 +198,7 @@ impl Read for StreamDecoder {
             return Ok(0);
         }
         if self.pending_offset == self.pending.len() {
-            self.refill_pending()?;
+            return self.read_output(out);
         }
         Ok(self.drain_pending(out))
     }
