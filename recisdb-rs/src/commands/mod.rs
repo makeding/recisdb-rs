@@ -21,7 +21,7 @@ use b61_sys::DecoderOptions as B61DecoderOptions;
 use crate::channels::{Channel, ChannelType};
 use crate::commands::utils::parse_keys;
 use crate::context::{Cli, Commands};
-use crate::io::{AsyncInOutTriple, DecoderConfig};
+use crate::io::{AsyncInOutTriple, DecoderConfig, StreamCompletion};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::tuner::{Tunable, UnTunedTuner};
 
@@ -36,7 +36,7 @@ pub(crate) mod utils;
 pub(crate) fn process_command(
     args: Cli,
 ) -> (
-    Pin<Box<dyn Future<Output = std::io::Result<u64>>>>,
+    Pin<Box<dyn Future<Output = std::io::Result<StreamCompletion>>>>,
     Option<Duration>,
     Option<(u64, std::sync::mpsc::Receiver<u64>)>,
 ) {
@@ -227,7 +227,7 @@ pub(crate) fn process_command(
                 std::process::exit(1)
             });
             info!("DVB session ready for control commands.");
-            (Box::pin(session), None, None)
+            (Box::pin(async move { session.await.map(StreamCompletion::Finished) }), None, None)
         }
         Commands::Decode {
             source,

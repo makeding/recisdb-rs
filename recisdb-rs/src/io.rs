@@ -25,7 +25,7 @@ pub(crate) enum DecoderConfig {
 
 enum DecoderBackend {
     #[cfg(test)]
-    Mock(tests::MockDecoder),
+    Mock(recovery_tests::MockDecoder),
     B25(B25StreamDecoder),
     #[cfg(feature = "b61")]
     B61(B61StreamDecoder),
@@ -65,6 +65,12 @@ impl std::io::Write for DecoderBackend {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum StreamCompletion {
+    Finished(u64),
+    Interrupted(u64),
+}
+
 pin_project! {
     pub(crate) struct AsyncInOutTriple {
         #[pin]
@@ -75,6 +81,7 @@ pin_project! {
         recovery: DecoderRecovery,
         abort: Arc<AtomicBool>,
         abort_waker: Arc<AtomicWaker>,
+        input_eof: bool,
         progress_tx: std::sync::mpsc::Sender<u64>,
     }
 }
@@ -132,6 +139,7 @@ impl AsyncInOutTriple {
                 amt: 0,
                 abort,
                 abort_waker,
+                input_eof: false,
                 progress_tx,
                 recovery: DecoderRecovery {
                     enabled: continue_on_error,
@@ -153,7 +161,7 @@ impl DecoderBackend {
 }
 
 #[cfg(test)]
-mod tests {
+mod recovery_tests {
     use super::*;
     use futures_util::AsyncRead;
     use std::io::{Read, Write};
@@ -214,7 +222,7 @@ mod tests {
         }
         fn consume(self: Pin<&mut Self>, _amt: usize) {}
     }
-    fn run(failures: usize, enabled: bool, raw: bool) -> (io::Result<u64>, Vec<u8>) {
+    fn run(failures: usize, enabled: bool, raw: bool) -> (io::Result<StreamCompletion>, Vec<u8>) {
         let output = Arc::new(Mutex::new(Vec::new()));
         let (progress_tx, _rx) = std::sync::mpsc::channel();
         let body = AsyncInOutTriple {
@@ -239,6 +247,7 @@ mod tests {
             },
             abort: Arc::new(AtomicBool::new(false)),
             abort_waker: Arc::new(AtomicWaker::new()),
+            input_eof: false,
             progress_tx,
         };
         let result = futures_executor::block_on(body);
@@ -248,13 +257,13 @@ mod tests {
     #[test]
     fn transient_failure_continues_with_raw_output() {
         let (result, output) = run(1, true, false);
-        assert_eq!(result.unwrap(), 5);
+        assert_eq!(result.unwrap(), StreamCompletion::Finished(5));
         assert_eq!(output, b"abcde");
     }
     #[test]
     fn persistent_failure_continues_with_raw_output() {
         let (result, output) = run(4, true, false);
-        assert_eq!(result.unwrap(), 5);
+        assert_eq!(result.unwrap(), StreamCompletion::Finished(5));
         assert_eq!(output, b"abcde");
     }
     #[test]
@@ -266,7 +275,7 @@ mod tests {
     #[test]
     fn explicit_raw_passthrough_is_unchanged() {
         let (result, output) = run(0, true, true);
-        assert_eq!(result.unwrap(), 5);
+        assert_eq!(result.unwrap(), StreamCompletion::Finished(5));
         assert_eq!(output, b"abcde");
     }
     #[test]
@@ -285,6 +294,7 @@ mod tests {
             },
             abort: Arc::clone(&abort),
             abort_waker: Arc::clone(&abort_waker),
+            input_eof: false,
             progress_tx,
         };
         std::thread::spawn(move || {
@@ -292,7 +302,7 @@ mod tests {
             abort.store(true, Ordering::Relaxed);
             abort_waker.wake();
         });
-        assert_eq!(futures_executor::block_on(body).unwrap(), 0);
+        assert_eq!(futures_executor::block_on(body).unwrap(), StreamCompletion::Interrupted(0));
     }
 }
 
@@ -311,7 +321,7 @@ impl DecoderRecovery {
 }
 
 impl Future for AsyncInOutTriple {
-    type Output = io::Result<u64>;
+    type Output = io::Result<StreamCompletion>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let mut this = self.project();
@@ -323,12 +333,12 @@ impl Future for AsyncInOutTriple {
             Some(ref mut dec) => {
                 //    A.         B.
                 // In -> Decoder -> Out
-                if !this.abort.load(Ordering::Relaxed) {
+                if !*this.input_eof && !this.abort.load(Ordering::Relaxed) {
                     // A(source)
                     let buffer = ready!(this.i.as_mut().poll_fill_buf(cx))?;
                     if buffer.is_empty() {
                         // go to finalization
-                        this.abort.store(true, Ordering::Relaxed);
+                        *this.input_eof = true;
                         cx.waker().wake_by_ref();
                         return Poll::Pending;
                     } else {
@@ -372,7 +382,6 @@ impl Future for AsyncInOutTriple {
                 }
 
                 // Finalize
-                let _ = this.progress_tx.send(u64::MAX);
                 info!("Flushing the buffer…");
 
                 // A(sink)
@@ -382,7 +391,11 @@ impl Future for AsyncInOutTriple {
                     match Pin::new(&mut *dec).poll_fill_buf(cx) {
                         Poll::Ready(Ok(buffer)) if buffer.is_empty() => {
                             ready!(Pin::new(&mut this.o).poll_flush(cx))?;
-                            return Poll::Ready(Ok(*this.amt));
+                            return Poll::Ready(Ok(if this.abort.load(Ordering::Relaxed) {
+                                StreamCompletion::Interrupted(*this.amt)
+                            } else {
+                                StreamCompletion::Finished(*this.amt)
+                            }));
                         }
                         Poll::Ready(Ok(buffer)) => {
                             // B(sink)
@@ -401,12 +414,16 @@ impl Future for AsyncInOutTriple {
                 // pass through
                 if this.abort.load(Ordering::Relaxed) {
                     ready!(Pin::new(&mut this.o).poll_flush(cx))?;
-                    return Poll::Ready(Ok(*this.amt));
+                    return Poll::Ready(Ok(StreamCompletion::Interrupted(*this.amt)));
                 }
                 let buffer = ready!(this.i.as_mut().poll_fill_buf(cx))?;
                 if buffer.is_empty() {
                     ready!(Pin::new(&mut this.o).poll_flush(cx))?;
-                    return Poll::Ready(Ok(*this.amt));
+                    return Poll::Ready(Ok(if this.abort.load(Ordering::Relaxed) {
+                        StreamCompletion::Interrupted(*this.amt)
+                    } else {
+                        StreamCompletion::Finished(*this.amt)
+                    }));
                 }
 
                 let i = ready!(Pin::new(&mut this.o).poll_write(cx, buffer))?;
@@ -420,5 +437,76 @@ impl Future for AsyncInOutTriple {
                 Poll::Pending
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_executor::block_on;
+    use std::io::Cursor;
+
+    fn pass_through(input: &[u8], interrupted: bool) -> AsyncInOutTriple {
+        let (progress_tx, _) = std::sync::mpsc::channel();
+        AsyncInOutTriple {
+            i: Box::new(BufReader::new(AllowStdIo::new(Cursor::new(input.to_vec())))),
+            o: AllowStdIo::new(Box::new(Vec::<u8>::new()) as Box<dyn Write>),
+            dec: RefCell::new(None),
+            amt: 0,
+            recovery: DecoderRecovery { enabled: false },
+            abort: Arc::new(AtomicBool::new(interrupted)),
+            abort_waker: Arc::new(AtomicWaker::new()),
+            input_eof: false,
+            progress_tx,
+        }
+    }
+
+    #[test]
+    fn pass_through_eof_is_finished() {
+        let stream = pass_through(&[1, 2, 3, 4], false);
+        assert_eq!(block_on(stream).unwrap(), StreamCompletion::Finished(4));
+    }
+
+    #[test]
+    fn pass_through_signal_is_interrupted() {
+        let stream = pass_through(&[1, 2, 3, 4], true);
+        assert_eq!(block_on(stream).unwrap(), StreamCompletion::Interrupted(0));
+    }
+
+    #[test]
+    fn pass_through_signal_preserves_processed_bytes() {
+        let mut stream = pass_through(&[], false);
+        stream.i = Box::new(BufReader::with_capacity(
+            3,
+            AllowStdIo::new(Cursor::new(vec![1, 2, 3, 4, 5])),
+        ));
+        let mut cx = Context::from_waker(futures_util::task::noop_waker_ref());
+        assert!(Pin::new(&mut stream).poll(&mut cx).is_pending());
+        assert_eq!(stream.amt, 3);
+
+        stream.abort.store(true, Ordering::Relaxed);
+        assert_eq!(block_on(stream).unwrap(), StreamCompletion::Interrupted(3));
+    }
+
+    #[test]
+    fn pass_through_flush_error_is_propagated() {
+        struct FlushError;
+
+        impl Write for FlushError {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                Ok(buf.len())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+        }
+
+        let mut stream = pass_through(&[1, 2, 3, 4], false);
+        stream.o = AllowStdIo::new(Box::new(FlushError) as Box<dyn Write>);
+        assert_eq!(
+            block_on(stream).unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
     }
 }

@@ -1,12 +1,12 @@
 [package]
 name = "recisdb"
-version = "1.3.2"
+version = "1.4.0"
 authors = ["maleicacid <maleicacid824+dev@gmail.com>"]
 edition = "2021"
 description = "recisdb can read both Unix chardev-based and BonDriver-based TV sources."
 build = "build.rs"
 rust-version = "1.63"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-only"
 readme = "README.md"
 repository = "https://github.com/kazuki0824/recisdb-rs.git"
 keywords = ["cli", "dtv", "japan", "broadcast", "b25"]
@@ -41,7 +41,7 @@ nom = "8.0.0"
 pin-project-lite = "0.2.9"
 
 [build-dependencies]
-bindgen = { version = "0.71.1", default-features = false }
+bindgen = { version = "0.73.2", default-features = false }
 cc = { version = "1.2", features = ["parallel"] }
 glob = "0.3"
 
@@ -68,3 +68,13 @@ assets = [
     ["target/release/recisdb", "usr/bin/", "755"],
     ["../README.md", "usr/share/doc/recisdb/README", "644"]
 ]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/recisdb", dest = "/usr/bin/recisdb", mode = "755" },
+    { source = "../README.md", dest = "/usr/share/doc/recisdb/README", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/licenses/recisdb/LICENSE", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+pcsc-lite-libs = "*"
