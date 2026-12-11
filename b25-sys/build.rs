@@ -86,6 +86,7 @@ fn prep_cmake(cx: TargetVar) -> cmake::Config {
 }
 
 fn main() {
+    println!("cargo:rerun-if-changed=externals/libaribb25");
     let cx = TargetVar::default();
 
     // Check feat

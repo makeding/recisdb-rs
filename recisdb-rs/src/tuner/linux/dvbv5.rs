@@ -15,11 +15,14 @@ use futures_util::{AsyncBufRead, AsyncRead};
 use log::{info, warn};
 use std::ffi::c_uint;
 use std::io::Error;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use super::threaded_reader::ThreadedReader;
+
+nix::ioctl_write_int_bad!(dvr_set_buffer_size, nix::request_code_none!(b'o', 45));
 
 fn satellite_parameters(if_khz: u32) -> Result<(u32, *const dvbv5_sys::dvb_sat_lnb), Error> {
     // DvbFreq supplies the kernel's IF in kHz; libdvbv5 consumes RF and
@@ -194,6 +197,12 @@ impl UnTunedTuner {
             )
         })?;
 
+        let dvr_file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(format!("/dev/dvb/adapter{}/dvr{}", self.id.0, self.id.1))?;
+        unsafe { dvr_set_buffer_size(dvr_file.as_raw_fd(), 8 * 1024 * 1024) }?;
+
         unsafe {
             check_dvb_result(
                 "start DVB demux",
@@ -211,10 +220,6 @@ impl UnTunedTuner {
         // background thread continuously drains the kernel's DVB buffer,
         // preventing data drops when the downstream decoder pipeline blocks
         // (e.g., during B-CAS card ECM processing on high-bitrate CS channels).
-        let dvr_file = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(format!("/dev/dvb/adapter{}/dvr{}", self.id.0, self.id.1))?;
         let reader = ThreadedReader::with_defaults(dvr_file)?;
         Ok(ActiveStream {
             stream: BufReader::with_capacity(self.buf_sz, reader),

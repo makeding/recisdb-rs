@@ -11,6 +11,8 @@ mod channels;
 mod commands;
 mod context;
 mod io;
+#[cfg(unix)]
+mod mail;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod tuner;
 mod utils;

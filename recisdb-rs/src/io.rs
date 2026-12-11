@@ -153,9 +153,19 @@ impl AsyncInOutTriple {
 impl DecoderBackend {
     fn new(config: DecoderConfig) -> io::Result<Self> {
         match config {
-            DecoderConfig::B25(options) => B25StreamDecoder::new(options).map(Self::B25),
+            DecoderConfig::B25(options) => {
+                let mut decoder = B25StreamDecoder::new(options)?;
+                #[cfg(unix)]
+                crate::mail::enable_b25(&mut decoder)?;
+                Ok(Self::B25(decoder))
+            }
             #[cfg(feature = "b61")]
-            DecoderConfig::B61(options) => B61StreamDecoder::new(options).map(Self::B61),
+            DecoderConfig::B61(options) => {
+                let mut decoder = B61StreamDecoder::new(options)?;
+                #[cfg(unix)]
+                crate::mail::enable_b61(&mut decoder)?;
+                Ok(Self::B61(decoder))
+            }
         }
     }
 }

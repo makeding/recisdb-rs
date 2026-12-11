@@ -19,6 +19,25 @@ struct AribStdB61Buffer {
 
 enum AribStdB61 {}
 
+/// Borrowed libaribb61 mailbox event; its payload is valid only during the callback.
+#[repr(C)]
+pub struct MailMessage {
+    pub stream_id: u32,
+    pub ca_system_id: u16,
+    pub card_id: [u8; 6],
+    pub common: u8,
+    pub broadcaster_id: u8,
+    pub message_id: u8,
+    pub fixed_message_id: u16,
+    pub version: u8,
+    pub format_version: u8,
+    pub error: i32,
+    pub data: *const u8,
+    pub size: u32,
+}
+
+pub type MailCallback = unsafe extern "C" fn(*mut std::ffi::c_void, *const MailMessage);
+
 extern "C" {
     fn create_arib_std_b61() -> *mut AribStdB61;
     fn arib_std_b61_release(ctx: *mut AribStdB61);
@@ -28,6 +47,8 @@ extern "C" {
     fn arib_std_b61_reset(ctx: *mut AribStdB61) -> i32;
     fn arib_std_b61_set_strip(ctx: *mut AribStdB61, enabled: i32) -> i32;
     fn arib_std_b61_set_emm_proc(ctx: *mut AribStdB61, enabled: i32) -> i32;
+    fn arib_std_b61_set_mail_callback(ctx: *mut AribStdB61, callback: Option<MailCallback>,
+                                      opaque: *mut std::ffi::c_void) -> i32;
     fn arib_std_b61_set_cas_proxy(ctx: *mut AribStdB61, address: *const std::ffi::c_char) -> i32;
 }
 
@@ -50,6 +71,12 @@ pub struct StreamDecoder {
 }
 
 impl StreamDecoder {
+    /// The callback and opaque pointer must remain valid until the decoder is dropped.
+    pub unsafe fn set_mail_callback(&mut self, callback: Option<MailCallback>,
+                                    opaque: *mut std::ffi::c_void) -> io::Result<()> {
+        self.result(arib_std_b61_set_mail_callback(self.ctx.as_ptr(), callback, opaque))
+    }
+
     pub fn new(options: DecoderOptions) -> io::Result<Self> {
         let ctx = NonNull::new(unsafe { create_arib_std_b61() }).ok_or_else(|| {
             io::Error::new(ErrorKind::Other, "libaribb61 could not create a decoder")

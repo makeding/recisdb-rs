@@ -8,6 +8,7 @@ use crate::bindings::InnerDecoder;
 #[cfg(feature = "block00cbc")]
 mod access_control;
 mod bindings;
+pub mod mail;
 
 static KEY0: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 static KEY1: Mutex<Vec<u64>> = Mutex::new(Vec::new());
@@ -70,6 +71,23 @@ impl Default for DecoderOptions {
 }
 
 impl StreamDecoder {
+    /// The callback and opaque pointer must remain valid until the decoder is dropped.
+    pub unsafe fn set_mail_callback(
+        &mut self,
+        callback: Option<mail::MailCallback>,
+        opaque: *mut std::ffi::c_void,
+    ) -> std::io::Result<()> {
+        let inner = self.inner.lock().unwrap();
+        if !inner.supports_mail() {
+            return Err(Error::new(std::io::ErrorKind::Unsupported, "mail is unavailable for the software CAS backend"));
+        }
+        let result = mail::arib_std_b25_set_mail_callback(inner.dec.as_ptr(), callback, opaque);
+        if result < 0 {
+            return Err(Error::new(std::io::ErrorKind::Other, format!("libaribb25 mailbox callback failed ({result})")));
+        }
+        Ok(())
+    }
+
     pub fn reset(&mut self) -> std::io::Result<()> {
         self.inner.lock().unwrap().reset()
     }

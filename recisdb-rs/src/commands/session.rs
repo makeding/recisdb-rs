@@ -133,7 +133,11 @@ impl DvbSession {
                     strip: self.decoder_options.strip,
                     emm: self.decoder_options.emm,
                     simd: self.decoder_options.simd,
-                }).map(|decoder| self.decoder = Some(decoder))
+                }).and_then(|mut decoder| {
+                    crate::mail::enable_b25(&mut decoder)?;
+                    self.decoder = Some(decoder);
+                    Ok(())
+                })
             }
         };
         if let Err(error) = result {

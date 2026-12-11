@@ -144,6 +144,12 @@ reader の準備が完了したことを示します。`START` を受け取る�
 `ERROR\t<id>\t<single-line-message>` を返します。`START` 自体への応答はなく、呼び出し側は
 標準出力の最初のデータを開始完了として扱います。
 
+When invoked by Mirakurun or the mirakc family, the existing B25 or B61 decoder sends
+newline-delimited mailbox events through inherited fd 4. Persistent session
+control continues to use fd 3; no additional decoder or tuner is started.
+Mailbox events are emitted only when that descriptor is supplied and the
+configured decoder and CAS provide them. Other callers do not activate mail.
+
 `recisdb enumerate`（Windows）: BonDriver の指定したチャンネル空間の名前に続き、チャンネル名を最大 31 件表示します。
 
 ```powershell

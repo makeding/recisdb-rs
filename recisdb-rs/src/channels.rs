@@ -463,6 +463,12 @@ fn parse_channel_type(raw: &str, override_stream_id: Option<u32>) -> ChannelType
             .map_or(ChannelType::Undefined, |(_, freq)| ChannelType::J83B(freq));
     }
     if let Some(suffix) = raw.strip_prefix("BS") {
+        if let Some((physical, tsid)) = suffix.split_once('@') {
+            return match (physical.parse::<u8>(), tsid.parse::<u32>()) {
+                (Ok(channel), Ok(id)) => ChannelType::BS(channel, AbsTsId(override_stream_id.unwrap_or(id))),
+                _ => ChannelType::Undefined,
+            };
+        }
         let Some((channel, slot)) = parse_channel_and_slot(suffix) else {
             return ChannelType::Undefined;
         };
@@ -473,6 +479,12 @@ fn parse_channel_type(raw: &str, override_stream_id: Option<u32>) -> ChannelType
         };
     }
     if let Some(suffix) = raw.strip_prefix("CS") {
+        if let Some((physical, tsid)) = suffix.split_once('@') {
+            return match (physical.parse::<u8>(), tsid.parse::<u32>()) {
+                (Ok(channel), Ok(id)) => ChannelType::CS(channel, AbsTsId(override_stream_id.unwrap_or(id))),
+                _ => ChannelType::Undefined,
+            };
+        }
         let Some((channel, None)) = parse_channel_and_slot(suffix) else {
             return ChannelType::Undefined;
         };

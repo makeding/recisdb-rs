@@ -7,7 +7,7 @@ use std::ptr::NonNull;
 use crate::bindings::arib_std_b25::{ARIB_STD_B25, ARIB_STD_B25_BUFFER, B_CAS_CARD};
 use crate::bindings::error::AribB25DecoderError;
 
-mod arib_std_b25;
+pub(crate) mod arib_std_b25;
 mod error;
 
 #[cfg(feature = "block00cbc")]
@@ -54,6 +54,9 @@ pin_project! {
 }
 
 impl InnerDecoder {
+    pub(crate) fn supports_mail(&self) -> bool {
+        self.cas.is_none()
+    }
     pub(crate) fn reset(&mut self) -> std::io::Result<()> {
         self.pending_data.clear();
         self.pending_offset = 0;
