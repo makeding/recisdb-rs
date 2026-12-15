@@ -64,6 +64,7 @@ Windows の CI は上記のほか、UCRT64 および MSYS2 なしの GNU を非�
 | `bg-runtime` | 有効 | bindgen の libclang 動的ロード |
 | `prioritized_card_reader` | 有効 | カードリーダー指定に対応 |
 | `dvb` | 無効 | Linux DVBv5 入力を追加 |
+| `b61` | 無効 | ISDB-S3を追加 |
 | `bg-static` | 無効 | bindgen の libclang 静的リンク |
 | `crypto` | 無効 | キー指定による暗号処理を有効化。既定の `prioritized_card_reader` と併用不可 |
 
@@ -162,13 +163,13 @@ recisdb.exe enumerate --device .\BonDriver_mirakc.dll --space 0
 
 ```bash
 git submodule update --init --recursive
-cargo build -p recisdb
+cargo build -p recisdb --features b61
 recisdb decode --b61 --cas-proxy 127.0.0.1:40772 -i input.tlv output.tlv
 ```
 
 With the `dvb` feature, Linux DVB tuning accepts ISDB-S3 physical channels
 (BS7/11/17, even BS and odd CS) and selects B61 automatically for TLV.
-Build with `--features dvb` for decoded recordings. `--no-decode` records
+Build with `--features dvb,b61` for decoded recordings. `--no-decode` records
 raw bytes without requiring B61; `--b61` remains an explicit decoder override.
 Legacy character-device ioctls reject S3 channels. Output stays TLV/MMT,
 without conversion to MPEG-TS. See [4K support and validation](docs/4k-support.md).
